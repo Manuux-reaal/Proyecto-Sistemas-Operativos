@@ -68,6 +68,31 @@ int main()
             printf("Primer bloque de datos: %u\n", ext_superblock.s_first_data_block);
             continue;
         }
+        
+        // Comando bytemaps: muestra los mapas de ocupacion
+        if (strcmp(comando, "bytemaps") == 0)
+        {
+
+            printf("Bytemap de inodos:\n");
+
+            for (int i = 0; i < MAX_INODOS; i++)
+            {
+                printf("%u ", ext_bytemaps.bmap_inodos[i]);
+            }
+
+            printf("\n");
+
+            printf("Bytemap de bloques:\n");
+
+            for (int i = 0; i < 25; i++)
+            {
+                printf("%u ", ext_bytemaps.bmap_bloques[i]);
+            }
+
+            printf("\n");
+
+            continue;
+        }
         printf("Comando no reconocido.\n");
     }
 
