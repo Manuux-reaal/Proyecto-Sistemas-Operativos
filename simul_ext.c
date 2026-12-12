@@ -4,7 +4,159 @@
 #include "cabeceras.h"
 
 #define LONGITUD_COMANDO 100
+// Copia un fichero de uno o varios bloques
+int Copiar(const char *origen, const char *destino,
+           EXT_SIMPLE_SUPERBLOCK *superblock,
+           EXT_BYTE_MAPS *bytemaps,
+           EXT_BLQ_INODOS *inodos,
+           EXT_ENTRADA_DIR directorio[],
+           EXT_DATOS memdatos[])
+{
+    int inodoOrigen = -1;
+    int inodoDestino = -1;
+    int entradaLibre = -1;
+    unsigned int bloquesNecesarios = 0;
+    unsigned int bloquesLibres = 0;
 
+    // Buscar el origen y comprobar que el destino no existe
+    for (int i = 1; i < MAX_FICHEROS; i++)
+    {
+        if (directorio[i].dir_inodo != NULL_INODO)
+        {
+            if (strcmp(directorio[i].dir_nfich, origen) == 0)
+            {
+                inodoOrigen = directorio[i].dir_inodo;
+            }
+
+            if (strcmp(directorio[i].dir_nfich, destino) == 0)
+            {
+                printf("Error: el fichero destino ya existe.\n");
+                return 0;
+            }
+        }
+        else if (entradaLibre == -1)
+        {
+            entradaLibre = i;
+        }
+    }
+
+    if (inodoOrigen < 3 || inodoOrigen >= MAX_INODOS)
+    {
+        printf("Error: fichero origen no valido o inexistente.\n");
+        return 0;
+    }
+
+    if (strlen(destino) >= LEN_NFICH || strcmp(destino, ".") == 0)
+    {
+        printf("Error: nombre de destino no valido.\n");
+        return 0;
+    }
+
+    // Buscar el primer inodo libre
+    for (int i = 3; i < MAX_INODOS; i++)
+    {
+        if (bytemaps->bmap_inodos[i] == 0)
+        {
+            inodoDestino = i;
+            break;
+        }
+    }
+
+    if (inodoDestino == -1 || entradaLibre == -1)
+    {
+        printf("Error: no hay espacio para otro fichero.\n");
+        return 0;
+    }
+
+    // Contar los bloques del fichero original
+    for (int i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)
+    {
+        int bloque = inodos->blq_inodos[inodoOrigen].i_nbloque[i];
+
+        if (bloque != NULL_BLOQUE)
+        {
+            if (bloque < PRIM_BLOQUE_DATOS ||
+                bloque >= (MAX_BLOQUES_PARTICION) ||
+                bytemaps->bmap_bloques[bloque] != 1)
+            {
+                printf("Error: bloque de origen no valido.\n");
+                return 0;
+            }
+
+            bloquesNecesarios++;
+        }
+    }
+
+    // Comprobar que existen suficientes bloques libres
+    for (int i = PRIM_BLOQUE_DATOS;
+         i < (MAX_BLOQUES_PARTICION); i++)
+    {
+        if (bytemaps->bmap_bloques[i] == 0)
+        {
+            bloquesLibres++;
+        }
+    }
+
+    if (bloquesLibres < bloquesNecesarios ||
+        superblock->s_free_blocks_count < bloquesNecesarios ||
+        superblock->s_free_inodes_count == 0)
+    {
+        printf("Error: espacio insuficiente.\n");
+        return 0;
+    }
+
+    // Copiar el tamano del fichero
+    inodos->blq_inodos[inodoDestino].size_fichero =
+        inodos->blq_inodos[inodoOrigen].size_fichero;
+
+    // Inicializar los punteros del nuevo inodo
+    for (int i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)
+    {
+        inodos->blq_inodos[inodoDestino].i_nbloque[i] =
+            NULL_BLOQUE;
+    }
+
+    // Copiar los bloques en el orden original
+    for (int i = 0; i < MAX_NUMS_BLOQUE_INODO; i++)
+    {
+        int bloqueOrigen =
+            inodos->blq_inodos[inodoOrigen].i_nbloque[i];
+
+        if (bloqueOrigen == NULL_BLOQUE)
+        {
+            continue;
+        }
+
+        for (int j = PRIM_BLOQUE_DATOS;
+             j < (MAX_BLOQUES_PARTICION); j++)
+        {
+            if (bytemaps->bmap_bloques[j] == 0)
+            {
+                memcpy(
+                    memdatos[j - PRIM_BLOQUE_DATOS].dato,
+                    memdatos[bloqueOrigen - PRIM_BLOQUE_DATOS].dato,
+                    SIZE_BLOQUE);
+
+                inodos->blq_inodos[inodoDestino].i_nbloque[i] = j;
+
+                bytemaps->bmap_bloques[j] = 1;
+                superblock->s_free_blocks_count--;
+
+                break;
+            }
+        }
+    }
+
+    // Actualizar el mapa de inodos y el superbloque
+    bytemaps->bmap_inodos[inodoDestino] = 1;
+    superblock->s_free_inodes_count--;
+
+    // Crear la nueva entrada del directorio
+    strcpy(directorio[entradaLibre].dir_nfich, destino);
+    directorio[entradaLibre].dir_inodo = inodoDestino;
+
+    return 1;
+}
 int main()
 {
     char comando[LONGITUD_COMANDO];
@@ -57,6 +209,11 @@ int main()
         }
 
         comando[strcspn(comando, "\r\n")] = '\0';
+        // Comando salir: termina la ejecucion
+        if (strcmp(comando, "salir") == 0)
+        {
+            break;
+        }
         // Comando info: muestra la informacion del superbloque
         if (strcmp(comando, "info") == 0)
         {
@@ -68,7 +225,7 @@ int main()
             printf("Primer bloque de datos: %u\n", ext_superblock.s_first_data_block);
             continue;
         }
-        
+
         // Comando bytemaps: muestra los mapas de ocupacion
         if (strcmp(comando, "bytemaps") == 0)
         {
@@ -90,6 +247,52 @@ int main()
             }
 
             printf("\n");
+
+            continue;
+        }
+        // Comando copy
+        char origen[LONGITUD_COMANDO];
+        char destino[LONGITUD_COMANDO];
+        char extra;
+
+        if (strncmp(comando, "copy", 4) == 0 &&
+            (comando[4] == '\0' ||
+             isspace((unsigned char)comando[4])))
+        {
+            if (sscanf(comando, "copy %99s %99s %c",
+                       origen, destino, &extra) != 2)
+            {
+                printf("Uso: copy origen destino\n");
+                continue;
+            }
+
+            if (Copiar(origen, destino,
+                       &ext_superblock,
+                       &ext_bytemaps,
+                       &ext_blq_inodos,
+                       directorio,
+                       memdatos))
+            {
+                // Actualizar la particion en memoria
+                memcpy(&datosfich[0], &ext_superblock, SIZE_BLOQUE);
+                memcpy(&datosfich[1], &ext_bytemaps, SIZE_BLOQUE);
+                memcpy(&datosfich[2], &ext_blq_inodos, SIZE_BLOQUE);
+                memcpy(&datosfich[3], directorio, sizeof(directorio));
+                memcpy(&datosfich[4], memdatos, sizeof(memdatos));
+
+                // Guardar los cambios en el fichero binario
+                if (fseek(fent, 0, SEEK_SET) != 0 ||
+                    fwrite(datosfich, SIZE_BLOQUE,
+                           MAX_BLOQUES_PARTICION, fent) != (MAX_BLOQUES_PARTICION) ||
+                    fflush(fent) != 0)
+                {
+                    printf("Error al guardar la particion.\n");
+                    fclose(fent);
+                    return 1;
+                }
+
+                printf("Fichero copiado correctamente.\n");
+            }
 
             continue;
         }
