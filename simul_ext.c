@@ -21,15 +21,16 @@ int main()
     // Apertura de la particion
     fent = fopen("particion.bin", "r+b");
 
-    if (fent == NULL) {
+    if (fent == NULL)
+    {
         printf("Error al abrir particion.bin\n");
         return 1;
     }
 
     // Lectura de la particion completa
     if (fread(datosfich, SIZE_BLOQUE,
-              MAX_BLOQUES_PARTICION, fent)
-              != MAX_BLOQUES_PARTICION) {
+              MAX_BLOQUES_PARTICION, fent) != MAX_BLOQUES_PARTICION)
+    {
         printf("Error al leer la particion\n");
         fclose(fent);
         return 1;
@@ -46,19 +47,27 @@ int main()
     printf("Particion cargada correctamente.\n");
 
     // Bucle de comandos
-    while (1) {
+    while (1)
+    {
         printf(">> ");
 
-        if (fgets(comando, LONGITUD_COMANDO, stdin) == NULL) {
+        if (fgets(comando, LONGITUD_COMANDO, stdin) == NULL)
+        {
             break;
         }
 
         comando[strcspn(comando, "\r\n")] = '\0';
-
-        if (strcmp(comando, "salir") == 0) {
-            break;
+        // Comando info: muestra la informacion del superbloque
+        if (strcmp(comando, "info") == 0)
+        {
+            printf("Tamano de bloque: %u\n", ext_superblock.s_block_size);
+            printf("Numero de inodos: %u\n", ext_superblock.s_inodes_count);
+            printf("Inodos libres: %u\n", ext_superblock.s_free_inodes_count);
+            printf("Numero de bloques: %u\n", ext_superblock.s_blocks_count);
+            printf("Bloques libres: %u\n", ext_superblock.s_free_blocks_count);
+            printf("Primer bloque de datos: %u\n", ext_superblock.s_first_data_block);
+            continue;
         }
-
         printf("Comando no reconocido.\n");
     }
 
