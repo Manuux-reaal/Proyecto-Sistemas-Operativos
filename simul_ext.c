@@ -157,6 +157,39 @@ int Copiar(const char *origen, const char *destino,
 
     return 1;
 }
+
+//Funcion Dir, muestra los ficheros del directorio y sus inodos y bloques asociados
+void Dir(const EXT_BLQ_INODOS *inodos, const EXT_ENTRADA_DIR directorio[])
+{
+    for (int i = 1; i < MAX_FICHEROS; i++) //empieza en 1 para saltar el directorio raiz
+    {
+        unsigned short int numInodo = directorio[i].dir_inodo; //guarda el numero de inodo de la entrada del directorio
+
+        if (numInodo != NULL_INODO && directorio[i].dir_nfich[0] != '\0') //comprueba que la entrada del directorio no esta vacia y que el nombre del fichero no es nulo
+        {
+            if (numInodo < MAX_INODOS) //evita que el numero de inodo sea mayor que el maximo permitido
+            {
+                const EXT_SIMPLE_INODE *inodo = &inodos->blq_inodos[numInodo]; //apunta al inodo correspondiente al numero de inodo de la entrada del directorio
+
+                printf("%s\n", directorio[i].dir_nfich); //imprime el nombre del fichero
+                printf("  tamano: %u\n", inodo->size_fichero); //imprime el tamaño del fichero
+                printf("  inodo: %u\n", numInodo); //imprime el numero de inodo
+                printf("  bloques:"); //imprime los bloques asociados al inodo
+
+                for (int b = 0; b < MAX_NUMS_BLOQUE_INODO; b++) //recorre los bloques del inodo
+                {
+                    if (inodo->i_nbloque[b] != NULL_BLOQUE) //se encarga de imprimir solo los bloques asignados al inodo, evitando imprimir bloques nulos
+                    {
+                        printf(" %u", inodo->i_nbloque[b]); //imprime cada numero de bloque ocupado en la misma linea.
+                    }
+                }
+
+                printf("\n"); //cierra la linea
+            }
+        }
+    }
+}
+
 int main()
 {
     char comando[LONGITUD_COMANDO];
@@ -250,6 +283,14 @@ int main()
 
             continue;
         }
+
+        
+        if (strcmp(comando, "dir") == 0)    //Llamada a la funcion Dir para mostrar los ficheros del directorio y sus inodos y bloques asociados
+            {
+                Dir(&ext_blq_inodos, directorio);
+                continue;
+            }
+
         // Comando copy
         char origen[LONGITUD_COMANDO];
         char destino[LONGITUD_COMANDO];
@@ -300,5 +341,6 @@ int main()
     }
 
     fclose(fent);
+
     return 0;
 }
