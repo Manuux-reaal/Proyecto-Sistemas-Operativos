@@ -190,6 +190,48 @@ void Dir(const EXT_BLQ_INODOS *inodos, const EXT_ENTRADA_DIR directorio[])
     }
 }
 
+// Renombra un fichero en el directorio si existe y el nuevo nombre esta libre
+int Rename(const char *nombreActual, const char *nombreNuevo, EXT_ENTRADA_DIR directorio[])
+{
+    int posActual = -1; //guarda el indice de la entrada del directorio que contiene el nombre actual del fichero a renombrar
+                        //inicializa a -1 para indicar que no se ha encontrado la entrada del directorio correspondiente al nombre actual del fichero
+
+    // Validar longitud y que no sea vacio ni '.'
+    if (nombreActual[0] == '\0' || nombreNuevo[0] == '\0' || strlen(nombreNuevo) >= LEN_NFICH || strcmp(nombreNuevo, ".") == 0)
+    {
+        printf("Error: nombre de fichero no valido.\n");
+        return 0;
+    }
+
+    // Buscar el fichero actual y comprobar que el nuevo nombre no exista
+    for (int i = 1; i < MAX_FICHEROS; i++)
+    {
+        if (directorio[i].dir_inodo != NULL_INODO && directorio[i].dir_nfich[0] != '\0')
+        {
+            if (strcmp(directorio[i].dir_nfich, nombreActual) == 0) // Si coincide con el nombre actual, guarda 1
+            {
+                posActual = i;
+            }
+
+            if (strcmp(directorio[i].dir_nfich, nombreNuevo) == 0) // Si ya existe un fichero con el nuevo nombre, muestra error y retorna 0
+            {
+                printf("Error: ya existe un fichero con ese nombre.\n");
+                return 0;
+            }
+        }
+    }
+
+    if (posActual == -1) //Si termina el bucle y no se ha encontrado el fichero a renombrar, muestra error y retorna 0
+    {
+        printf("Error: el fichero a renombrar no existe.\n");
+        return 0;
+    }
+
+    // Cambiar el nombre manteniendo el mismo inodo y bloques
+    strcpy(directorio[posActual].dir_nfich, nombreNuevo);
+    return 1;
+}
+
 int main()
 {
     char comando[LONGITUD_COMANDO];
@@ -334,8 +376,43 @@ int main()
 
                 printf("Fichero copiado correctamente.\n");
             }
-
             continue;
+        }
+        // Comando rename: cambia el nombre de un fichero existente
+        char actual[LONGITUD_COMANDO]; //buffer para almacenar el nombre actual del fichero a renombrar
+        char nuevo[LONGITUD_COMANDO];  //buffer para almacenar el nuevo nombre del fichero a renombrar
+        char extraRename; //variable para detectar si hay argumentos adicionales en el comando rename
+
+        if (strncmp(comando, "rename", 6) == 0 && //comprueba si el comando ingresado comienza con "rename" y si el siguiente caracter es un espacio o el final de la cadena
+            (comando[6] == '\0' ||
+             isspace((unsigned char)comando[6])))
+        {
+            if (sscanf(comando, "rename %99s %99s %c", //intenta leer dos cadenas de caracteres (nombre actual y nuevo) y un caracter adicional del comando ingresado. Si no se leen exactamente dos cadenas, muestra un mensaje de uso correcto del comando
+                       actual, nuevo, &extraRename) != 2)
+            {
+                printf("Uso: rename nombre_actual nombre_nuevo\n");
+                continue;
+            }
+
+            if (Rename(actual, nuevo, directorio))
+            {
+                // Actualizar el bloque del directorio en datosfich y guardar en disco
+                memcpy(&datosfich[3], directorio, sizeof(directorio));
+
+                if (fseek(fent, 0, SEEK_SET) != 0 ||
+                    fwrite(datosfich, SIZE_BLOQUE,  //reutiliza el mismo patrón de guardado seguro en particion.bin que ya tiene main en copy
+                           MAX_BLOQUES_PARTICION, fent) != MAX_BLOQUES_PARTICION ||
+                    fflush(fent) != 0)
+                {
+                    printf("Error al guardar la particion.\n");
+                    fclose(fent);
+                    return 1;
+                }
+
+                printf("Fichero renombrado correctamente.\n");
+            }
+
+            continue; //regresa al prompt >>
         }
         printf("Comando no reconocido.\n");
     }
