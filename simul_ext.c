@@ -232,6 +232,72 @@ int Rename(const char *nombreActual, const char *nombreNuevo, EXT_ENTRADA_DIR di
     return 1;
 }
 
+int Remove(const char *nombre, //Parametros de entrada: nombre del fichero a eliminar, punteros a las estructuras del sistema de archivos
+           EXT_SIMPLE_SUPERBLOCK *superblock, 
+           EXT_BYTE_MAPS *bytemaps,
+           EXT_BLQ_INODOS *inodos,
+           EXT_ENTRADA_DIR directorio[])
+{
+    int posDir = -1; // Almacena la posición de la entrada del directorio que contiene el nombre del fichero a eliminar. Inicializa a -1 para indicar que no se ha encontrado la entrada correspondiente al nombre del fichero.
+    unsigned short int numInodo = NULL_INODO; // Almacena el número de inodo del fichero a eliminar. Inicializa a NULL_INODO para indicar que no se ha encontrado el inodo correspondiente al nombre del fichero.
+
+    if (nombre[0] == '\0' || strcmp(nombre, ".") == 0) //Si el nombre del fichero es vacío o igual a ".", muestra error y retorna 0
+    {
+        printf("Error: nombre de fichero no valido.\n");
+        return 0;
+    }
+
+    // Buscar el fichero en el directorio (saltando '.' en indice 0)
+    for (int i = 1; i < MAX_FICHEROS; i++)
+    {
+        if (directorio[i].dir_inodo != NULL_INODO && strcmp(directorio[i].dir_nfich, nombre) == 0) // Si coincide con el nombre del fichero a eliminar, guarda la posición y el número de inodo
+        {
+            posDir = i;
+            numInodo = directorio[i].dir_inodo;
+            break;
+        }
+    }
+
+    if (posDir == -1 || numInodo < 3 || numInodo >= MAX_INODOS) //Si no se encuentra el fichero en el directorio o el número de inodo es inválido, muestra error y retorna 0
+    {
+        printf("Error: el fichero no existe.\n");
+        return 0;
+    }
+
+    // Liberar los bloques ocupados por el inodo
+    EXT_SIMPLE_INODE *inodo = &inodos->blq_inodos[numInodo]; // puntero al inodo correspondiente al número de inodo del fichero a eliminar
+
+    for (int b = 0; b < MAX_NUMS_BLOQUE_INODO; b++) // Recorre los bloques del inodo y libera los bloques ocupados, actualizando el mapa de bloques y el contador de bloques libres en el superbloque
+    {
+        unsigned short int bloque = inodo->i_nbloque[b]; // Almacena el número de bloque correspondiente al bloque b del inodo
+
+        if (bloque != NULL_BLOQUE) // Si el bloque no es nulo, libera el bloque y actualiza el mapa de bloques y el contador de bloques libres en el superbloque
+        {
+            if (bloque >= PRIM_BLOQUE_DATOS && bloque < MAX_BLOQUES_PARTICION)
+            {
+                if (bytemaps->bmap_bloques[bloque] == 1)
+                {
+                    bytemaps->bmap_bloques[bloque] = 0;
+                    superblock->s_free_blocks_count++;
+                }
+            }
+
+            inodo->i_nbloque[b] = NULL_BLOQUE;
+        }
+    }
+
+    // Liberar el inodo y actualizar contadores
+    inodo->size_fichero = 0;
+    bytemaps->bmap_inodos[numInodo] = 0;
+    superblock->s_free_inodes_count++;
+
+    // Liberar la entrada del directorio
+    directorio[posDir].dir_inodo = NULL_INODO;
+    directorio[posDir].dir_nfich[0] = '\0';
+
+    return 1;
+}
+
 int main()
 {
     char comando[LONGITUD_COMANDO];
@@ -414,6 +480,42 @@ int main()
 
             continue; //regresa al prompt >>
         }
+
+        // Comando remove: elimina un fichero y libera sus recursos
+        char nombreBorrar[LONGITUD_COMANDO];
+        char extraRemove;
+
+        if (strncmp(comando, "remove", 6) == 0 && //comprueba si el comando ingresado comienza con "remove" y si el siguiente caracter es un espacio o el final de la cadena
+            (comando[6] == '\0' || isspace((unsigned char)comando[6])))
+        {
+            if (sscanf(comando, "remove %99s %c", nombreBorrar, &extraRemove) != 1) // Si no se lee exactamente un nombre de fichero, muestra un mensaje de uso correcto del comando
+            {
+                printf("Uso: remove nombre_fichero\n");
+                continue;
+            }
+
+            if (Remove(nombreBorrar, &ext_superblock, &ext_bytemaps, &ext_blq_inodos, directorio))
+            {
+                // Actualizar bloques de superbloque, bytemaps, inodos y directorio
+                memcpy(&datosfich[0], &ext_superblock, SIZE_BLOQUE); // Copia el superbloque actualizado en el primer bloque de datos de la partición
+                memcpy(&datosfich[1], &ext_bytemaps, SIZE_BLOQUE); // Copia los mapas de bytes actualizados en el segundo bloque de datos de la partición
+                memcpy(&datosfich[2], &ext_blq_inodos, SIZE_BLOQUE); // Copia los bloques de inodos actualizados en el tercer bloque de datos de la partición
+                memcpy(&datosfich[3], directorio, sizeof(directorio)); // Copia el directorio actualizado en el cuarto bloque de datos de la partición
+
+                if (fseek(fent, 0, SEEK_SET) != 0 || fwrite(datosfich, SIZE_BLOQUE, // Si hay un error al guardar la partición, muestra un mensaje de error y cierra el archivo
+                           MAX_BLOQUES_PARTICION, fent) != MAX_BLOQUES_PARTICION ||
+                    fflush(fent) != 0)
+                {
+                    printf("Error al guardar la particion.\n");
+                    fclose(fent);
+                    return 1;
+                }
+
+                printf("Fichero eliminado correctamente.\n");
+            }
+
+            continue;
+        }        
         printf("Comando no reconocido.\n");
     }
 
