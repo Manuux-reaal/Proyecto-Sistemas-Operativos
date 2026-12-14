@@ -298,6 +298,71 @@ int Remove(const char *nombre, //Parametros de entrada: nombre del fichero a eli
     return 1;
 }
 
+// Muestra por pantalla el contenido de un fichero a partir de su inodo y bloques
+int Imprimir(const char *nombre,
+             const EXT_BLQ_INODOS *inodos,
+             const EXT_ENTRADA_DIR directorio[],
+             const EXT_DATOS memdatos[])
+{
+    unsigned short int numInodo = NULL_INODO; // mismo comentario que en Remove, pero para el fichero a imprimir
+
+    if (nombre[0] == '\0' || strcmp(nombre, ".") == 0) // Si el nombre del fichero es vacío o igual a ".", muestra error y retorna 0
+    {
+        printf("Error: nombre de fichero no valido.\n");
+        return 0;
+    }
+
+    // Buscar el fichero en el directorio (omitiendo '.' en indice 0)
+    for (int i = 1; i < MAX_FICHEROS; i++) // Recorre las entradas del directorio desde el índice 1 (saltando la entrada del directorio raíz) para buscar el fichero con el nombre especificado
+    {
+        if (directorio[i].dir_inodo != NULL_INODO && // Si la entrada del directorio no está vacía y coincide con el nombre del fichero a imprimir, guarda el número de inodo y sale del bucle
+            strcmp(directorio[i].dir_nfich, nombre) == 0)
+        {
+            numInodo = directorio[i].dir_inodo;
+            break;
+        }
+    }
+
+    if (numInodo == NULL_INODO || numInodo >= MAX_INODOS) // Si no se encuentra el fichero en el directorio o el número de inodo es inválido, muestra error y retorna 0
+    {
+        printf("Error: el fichero no existe.\n");
+        return 0;
+    }
+
+    const EXT_SIMPLE_INODE *inodo = &inodos->blq_inodos[numInodo]; // Puntero al inodo correspondiente al número de inodo del fichero a imprimir
+    unsigned int bytesRestantes = inodo->size_fichero; // Almacena el número de bytes restantes por imprimir, inicializado al tamaño del fichero
+
+    // Recorrer los bloques asignados al inodo sin exceder size_fichero
+    for (int b = 0; b < MAX_NUMS_BLOQUE_INODO && bytesRestantes > 0; b++)
+    {
+        unsigned short int bloque = inodo->i_nbloque[b];
+
+        if (bloque == NULL_BLOQUE) // Si el bloque es nulo, no hay más bloques asignados al inodo, por lo que se sale del bucle
+        {
+            break;
+        }
+
+        if (bloque < PRIM_BLOQUE_DATOS || bloque >= MAX_BLOQUES_PARTICION) // Si el bloque está fuera del rango válido, muestra error y retorna 0
+        {
+            printf("\nError: bloque fuera de rango (%u).\n", bloque);
+            return 0;
+        }
+
+        const unsigned char *datosBloque = memdatos[bloque - PRIM_BLOQUE_DATOS].dato; // Puntero a los datos del bloque correspondiente al número de bloque del inodo, ajustando el índice para acceder al arreglo memdatos
+        unsigned int aImprimir = (bytesRestantes < SIZE_BLOQUE) ? bytesRestantes : SIZE_BLOQUE; // Calcula el número de bytes a imprimir en este bloque, que será el mínimo entre los bytes restantes y el tamaño del bloque
+
+        for (unsigned int j = 0; j < aImprimir; j++) // Imprime byte por byte los datos del bloque, convirtiendo cada byte a unsigned char para evitar problemas de signo al imprimir caracteres
+        {
+            putchar((unsigned char)datosBloque[j]);
+        }
+
+        bytesRestantes -= aImprimir; // Actualiza el número de bytes restantes por imprimir, restando los bytes que se acaban de imprimir
+    }
+
+    printf("\n"); // Cierre de linea después de imprimir el contenido del fichero
+    return 1;
+}
+
 int main()
 {
     char comando[LONGITUD_COMANDO];
@@ -517,6 +582,23 @@ int main()
             continue;
         }        
         printf("Comando no reconocido.\n");
+
+        // Comando imprimir: muestra el contenido de un fichero
+        char nombreImprimir[LONGITUD_COMANDO]; // Array para almacenar el nombre del fichero a imprimir
+        char extraImprimir; // Variable para detectar si hay argumentos adicionales en el comando imprimir
+
+        if (strncmp(comando, "imprimir", 8) == 0 && // Comprueba si el comando ingresado comienza con "imprimir" y si el siguiente caracter es un espacio o el final de la cadena
+            (comando[8] == '\0' || isspace((unsigned char)comando[8])))
+        {
+            if (sscanf(comando, "imprimir %99s %c", nombreImprimir, &extraImprimir) != 1) // Lee el nombre del fichero a imprimir y un caracter adicional del comando ingresado. Si no se lee exactamente un nombre de fichero, muestra un mensaje de uso correcto del comando
+            {
+                printf("Uso: imprimir nombre_fichero\n");
+                continue;
+            }
+
+            Imprimir(nombreImprimir, &ext_blq_inodos, directorio, memdatos); // Llamada a la función Imprimir para mostrar el contenido del fichero especificado
+            continue;
+        }
     }
 
     fclose(fent);
