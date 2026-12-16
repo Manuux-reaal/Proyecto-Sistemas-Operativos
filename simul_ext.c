@@ -581,7 +581,7 @@ int main()
 
             continue;
         }        
-        printf("Comando no reconocido.\n");
+        
 
         // Comando imprimir: muestra el contenido de un fichero
         char nombreImprimir[LONGITUD_COMANDO]; // Array para almacenar el nombre del fichero a imprimir
@@ -599,8 +599,9 @@ int main()
             Imprimir(nombreImprimir, &ext_blq_inodos, directorio, memdatos); // Llamada a la función Imprimir para mostrar el contenido del fichero especificado
             continue;
         }
+        printf("Comando no reconocido.\n");
     }
-
+    
     fclose(fent);
 
     return 0;
